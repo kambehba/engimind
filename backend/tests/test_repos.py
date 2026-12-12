@@ -140,3 +140,18 @@ def test_symlinks_are_not_followed(sample_repo, tmp_path):
     assert "linked.py" not in paths
     assert not any(p.startswith("linked_dir/") for p in paths)
     assert body["code_intelligence"]["summary"]["classes"] == 1
+
+
+def test_count_lines_streams_in_chunks(tmp_path, monkeypatch):
+    monkeypatch.setattr(ingestion, "CHUNK_SIZE", 4)
+    text = tmp_path / "a.txt"
+    text.write_bytes(b"one\ntwo\nthree")
+    assert ingestion.count_lines(text) == 3
+    text.write_bytes(b"one\ntwo\n")
+    assert ingestion.count_lines(text) == 2
+    empty = tmp_path / "empty.txt"
+    empty.write_bytes(b"")
+    assert ingestion.count_lines(empty) == 0
+    binary = tmp_path / "b.bin"
+    binary.write_bytes(b"ab\0cd\n")
+    assert ingestion.count_lines(binary) is None

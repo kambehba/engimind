@@ -25,6 +25,7 @@ LANGUAGES = {
 
 GIT_URL_PREFIXES = ("https://", "http://", "ssh://", "git@")
 CLONE_TIMEOUT_SECS = 300
+CHUNK_SIZE = 1024 * 1024
 
 
 class IngestionError(Exception):
@@ -93,13 +94,21 @@ def iter_files(root: Path) -> Iterator[Path]:
 
 
 def count_lines(path: Path) -> int | None:
+    """Count lines in chunks so large files are never fully loaded; returns None for binary files."""
+    lines = 0
+    last_byte = b""
     try:
-        data = path.read_bytes()
+        with path.open("rb") as f:
+            first = True
+            while chunk := f.read(CHUNK_SIZE):
+                if first and b"\0" in chunk[:8192]:
+                    return None
+                first = False
+                lines += chunk.count(b"\n")
+                last_byte = chunk[-1:]
     except OSError:
         return None
-    if b"\0" in data[:8192]:
-        return None
-    return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+    return lines + (1 if last_byte and last_byte != b"\n" else 0)
 
 
 def build_inventory(root: Path) -> dict:
