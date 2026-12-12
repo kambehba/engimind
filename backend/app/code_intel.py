@@ -84,6 +84,8 @@ def analyze_python_file(path: Path, root: Path, local_names: set[str]) -> dict:
         tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"), filename=rel)
     except SyntaxError as exc:
         return {"path": rel, "error": f"SyntaxError: {exc.msg} (line {exc.lineno})"}
+    except (OSError, ValueError) as exc:
+        return {"path": rel, "error": f"{type(exc).__name__}: {exc}"}
 
     imports = _imports(tree)
     for imp in imports:
@@ -148,8 +150,13 @@ def declared_dependencies(root: Path) -> list[dict]:
         parser = MANIFEST_PARSERS.get(path.name)
         if parser is None and re.fullmatch(r"requirements.*\.txt", path.name):
             parser = _parse_requirements
-        if parser:
-            manifests.append({"path": path.relative_to(root).as_posix(), "dependencies": parser(path)})
+        if not parser:
+            continue
+        rel = path.relative_to(root).as_posix()
+        try:
+            manifests.append({"path": rel, "dependencies": parser(path)})
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            manifests.append({"path": rel, "dependencies": [], "error": f"{type(exc).__name__}: {exc}"})
     return manifests
 
 

@@ -155,3 +155,29 @@ def test_count_lines_streams_in_chunks(tmp_path, monkeypatch):
     binary = tmp_path / "b.bin"
     binary.write_bytes(b"ab\0cd\n")
     assert ingestion.count_lines(binary) is None
+
+
+def test_malformed_and_unreadable_files_do_not_abort_analysis(sample_repo, monkeypatch):
+    (sample_repo / "package.json").write_text('{"dependencies": null}')
+    unreadable = sample_repo / "pkg" / "locked.py"
+    unreadable.write_text("x = 1\n")
+
+    from pathlib import Path
+    real_read_text = Path.read_text
+
+    def fake_read_text(self, *args, **kwargs):
+        if self.name in ("locked.py", "requirements.txt"):
+            raise PermissionError("denied")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fake_read_text)
+
+    response = client.post("/repos/analyze", json={"source": str(sample_repo)})
+    assert response.status_code == 200
+    intel = response.json()["code_intelligence"]
+    locked = next(m for m in intel["modules"] if m["path"] == "pkg/locked.py")
+    assert "PermissionError" in locked["error"]
+    manifests = {m["path"]: m for m in intel["declared_dependencies"]}
+    assert "error" in manifests["package.json"]
+    assert "PermissionError" in manifests["requirements.txt"]["error"]
+    assert intel["summary"]["classes"] == 1
