@@ -83,9 +83,13 @@ def _remove_tree(path: Path) -> None:
 
 
 def iter_files(root: Path) -> Iterator[Path]:
-    for path in sorted(root.rglob("*")):
-        if path.is_file() and not any(part in IGNORED_DIRS for part in path.relative_to(root).parts[:-1]):
-            yield path
+    # Symlinks are skipped so a repository cannot point the scan outside its own tree.
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+        for name in sorted(filenames):
+            path = Path(dirpath, name)
+            if not path.is_symlink() and path.is_file():
+                yield path
 
 
 def count_lines(path: Path) -> int | None:

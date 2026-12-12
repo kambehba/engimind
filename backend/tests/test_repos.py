@@ -123,3 +123,20 @@ def test_bad_git_url_returns_400(tmp_path, monkeypatch):
     response = client.post("/repos/inventory", json={"source": (tmp_path / "missing").as_uri()})
     assert response.status_code == 400
     assert "git clone failed" in response.json()["detail"]
+
+
+def test_symlinks_are_not_followed(sample_repo, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.py").write_text("class Secret:\n    pass\n")
+    (outside / "requirements.txt").write_text("leaked==1.0\n")
+    (sample_repo / "linked.py").symlink_to(outside / "secret.py")
+    (sample_repo / "linked_dir").symlink_to(outside, target_is_directory=True)
+
+    response = client.post("/repos/analyze", json={"source": str(sample_repo)})
+    assert response.status_code == 200
+    body = response.json()
+    paths = {f["path"] for f in body["inventory"]["files"]}
+    assert "linked.py" not in paths
+    assert not any(p.startswith("linked_dir/") for p in paths)
+    assert body["code_intelligence"]["summary"]["classes"] == 1
