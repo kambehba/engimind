@@ -181,3 +181,17 @@ def test_malformed_and_unreadable_files_do_not_abort_analysis(sample_repo, monke
     assert "error" in manifests["package.json"]
     assert "PermissionError" in manifests["requirements.txt"]["error"]
     assert intel["summary"]["classes"] == 1
+
+
+def test_module_inside_package_does_not_shadow_third_party_import(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "myapp").mkdir(parents=True)
+    (repo / "myapp" / "__init__.py").write_text("")
+    (repo / "myapp" / "requests.py").write_text("")
+    (repo / "myapp" / "cli.py").write_text("import requests\nimport myapp.requests\n")
+
+    response = client.post("/repos/analyze", json={"source": str(repo)})
+    intel = response.json()["code_intelligence"]
+    cli = next(m for m in intel["modules"] if m["path"] == "myapp/cli.py")
+    assert [i["kind"] for i in cli["imports"]] == ["third_party", "internal"]
+    assert intel["third_party_imports"] == ["requests"]

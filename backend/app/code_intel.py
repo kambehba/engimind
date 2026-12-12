@@ -61,9 +61,14 @@ def _imports(tree: ast.Module) -> list[dict]:
 
 
 def _local_top_level_names(root: Path, py_files: list[Path]) -> set[str]:
+    """Names importable as top-level modules: the outermost package (a folder chain with
+    __init__.py) containing each file, or the file's own name when it is not in a package."""
     names = set()
     for path in py_files:
-        names.update(path.relative_to(root).with_suffix("").parts)
+        top = path.with_suffix("") if path.name != "__init__.py" else path.parent
+        while top.parent != root and (top.parent / "__init__.py").is_file():
+            top = top.parent
+        names.add(top.name)
     return names
 
 
