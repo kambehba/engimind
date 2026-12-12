@@ -195,3 +195,16 @@ def test_module_inside_package_does_not_shadow_third_party_import(tmp_path):
     cli = next(m for m in intel["modules"] if m["path"] == "myapp/cli.py")
     assert [i["kind"] for i in cli["imports"]] == ["third_party", "internal"]
     assert intel["third_party_imports"] == ["requests"]
+
+
+def test_root_level_namespace_package_is_internal(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "nspkg").mkdir(parents=True)
+    (repo / "nspkg" / "util.py").write_text("")
+    (repo / "main.py").write_text("import nspkg.util\n")
+
+    response = client.post("/repos/analyze", json={"source": str(repo)})
+    intel = response.json()["code_intelligence"]
+    main = next(m for m in intel["modules"] if m["path"] == "main.py")
+    assert main["imports"][0]["kind"] == "internal"
+    assert intel["third_party_imports"] == []
